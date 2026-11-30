@@ -98,7 +98,8 @@ export class Silogtran {
     }
   }
 
-  async request(path, { method = 'GET', form = null, timeoutSec, externalRedirect = false } = {}) {
+  // `ajax`: the request is a PRADO callback (XMLHttpRequest from Prototype.js in the real page) instead of a normal navigation/submit.
+  async request(path, { method = 'GET', form = null, timeoutSec, externalRedirect = false, ajax = false } = {}) {
     let url = new URL(path, this.base);
     let prevUrl = url.href;
     let wafTries = 0;
@@ -109,8 +110,23 @@ export class Silogtran {
         if (externalRedirect) return { status: 302, url: prevUrl, redirectTo: url.href, body: Buffer.alloc(0), type: '', headers: new Headers(), text: '' };
         throw new SilogtranError('Redirect outside Silogtran blocked.');
       }
-      const headers = { 'user-agent': UA, cookie: [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ') };
-      if (form) headers['content-type'] = 'application/x-www-form-urlencoded';
+      // Same headers a real Chrome sends (captured 2026-11-30): Silogtran may decide things (e.g. «Tipo Manifiesto Confirmar» of an
+      // Empresas dispatch) from more than the form fields.
+      const headers = {
+        'user-agent': UA,
+        cookie: [...this.jar].map(([k, v]) => `${k}=${v}`).join('; '),
+        accept: ajax ? 'text/javascript, text/html, application/xml, text/xml' : 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'accept-language': 'es-CO,es;q=0.9,en;q=0.8',
+      };
+      if (form) {
+        headers['content-type'] = 'application/x-www-form-urlencoded';
+        headers.origin = this.origin;
+        headers.referer = this.base;
+      }
+      if (ajax) {
+        headers['x-requested-with'] = 'XMLHttpRequest';
+        headers['x-prototype-version'] = '1.50';
+      }
       let res;
       try {
         res = await fetch(url, {

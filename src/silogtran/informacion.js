@@ -158,23 +158,15 @@ async function selectFromEmpresas(form, plate) {
   // Browser order: (1) the company is picked (its own `change` callback, ctl6 in the page, fires), (2) the plate is picked (`change`
   // callback ctl9), (3) "Aceptar". We used to copy everything at once and fire neither. First apply ONLY the company attributes of the
   // chosen suggestion and fire the company callback; the plate is selected right after, so a callback that clears it cannot hurt.
-  const companyAttrs = Object.fromEntries(Object.entries(pick.attrs).filter(([k]) => k.startsWith('ctl0_mainmodule_tercero_codigo_empresa')));
-  if (Object.keys(companyAttrs).length) {
-    form.select({ attrs: companyAttrs });
-    const companyTriggers = form.triggers('ctl0_MainModule_tercero_codigo_empresa', 'change', []);
-    const byCompany = [];
-    for (const t of companyTriggers) byCompany.push(...(await form.callback(t)));
-    console.log(`[empresas] company change callbacks: ${companyTriggers.length}; fields set: ${applied(byCompany)}`);
-  } else {
-    console.log('[empresas] company change callbacks: skipped (the suggestion carries no company attributes)');
-  }
+  // 2026-11-30: a real browser run (manifest that ended EMPRESA) fires NO company callback (ctl6): only the plate callback, twice.
   form.select(pick);
   // The page binds a `change` callback to the plate control (TEventTriggeredCallback on vehiculo_placa_empresa; found with diag-vehiculo
   // codigo:true) that the browser fires when a plate is picked and that fills the vehicle/driver data (color, class, model, driver...)
   // the "Aceptar" group requires. Fire it, like the route's change callbacks.
   const plateTriggers = form.triggers('ctl0_MainModule_vehiculo_placa_empresa', 'change', []);
   const filledByCallback = [];
-  for (const t of plateTriggers) filledByCallback.push(...(await form.callback(t)));
+  // The browser sends it twice (captured: «CB ctl9» ×2 right after picking the plate).
+  for (let i = 0; i < 2; i++) for (const t of plateTriggers) filledByCallback.push(...(await form.callback(t)));
   console.log(`[empresas] plate change callbacks: ${plateTriggers.length}; fields set: ${applied(filledByCallback)}`);
   // NOTE: marking the Empresas tab active (activateTabOf) was removed on 2026-11-05: once it actually found the hidden field
   // (fix of its name in 5b20b10) every "Grabar" came back in <1 s without saving (3b0f12f, where it was a no-op, saved fine).
@@ -258,7 +250,8 @@ async function selectRoute(form, origen, destino) {
   console.log(`[preparar] tipo_ruta=${String(exact[0].attrs.ctl0_mainmodule_tipo_ruta ?? '-').slice(0, 30)}`); // route type decides urbano/municipal
   form.select(exact[0]);
   // The browser fires change callbacks (ctl25/ctl26) that compute freight/anticipo.
-  for (const t of form.triggers('ctl0_MainModule_ruta_codigo', 'change', [`${P}ctl25`, `${P}ctl26`])) await form.callback(t);
+  // The browser fires the route's change callbacks twice (captured: ctl25, ctl26, ctl25, ctl26).
+  for (let i = 0; i < 2; i++) for (const t of form.triggers('ctl0_MainModule_ruta_codigo', 'change', [`${P}ctl25`, `${P}ctl26`])) await form.callback(t);
   const anticipoTexto = form.fields[need(form, `${P}Anticipo`)];
   const anticipo = parseMoney(anticipoTexto);
   if (anticipo === null) {
@@ -279,7 +272,7 @@ async function setDatesAndVolume(form, now) {
     soltra_volumengalontanqueado: '0',
   };
   for (const [k, v] of Object.entries(values)) form.fields[need(form, P + k)] = v;
-  for (const t of form.triggers('ctl0_MainModule_soltra_volumengalontanqueado', 'blur', [`${P}ctl35`])) await form.callback(t);
+  for (let i = 0; i < 2; i++) for (const t of form.triggers('ctl0_MainModule_soltra_volumengalontanqueado', 'blur', [`${P}ctl35`])) await form.callback(t); // twice, like the browser
   return { salida: `${salida.fecha} ${salida.hora}`, limiteEntrega: `${entrega} ${salida.hora}`, limiteCumplido: values.fecha_limitecumplido };
 }
 
