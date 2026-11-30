@@ -57,12 +57,17 @@ function rejection(e, item) {
   return { code: 'INTERNAL_ERROR', text: 'ocurrió un error inesperado al prepararla; envíala de nuevo.' };
 }
 
-// Prepares row `n` of a batch and chains to the next one (or sends the final summary). Idempotent: a row already taken is skipped.
-export async function runLoteStep({ l: loteId, n }, d = realDeps) {
-  const lote = await d.store.getLote(loteId);
-  if (!lote || lote.status !== 'PREPARING') return; // cancelled, superseded or already finished
+// api/internal/* may run up to 300 s (vercel.json; verified on Hobby with a 75 s run on 2026-11-30). A row takes 12-26 s, so one invocation
+// normally prepares the whole batch. Why not one row per invocation: Vercel answers 508 (Loop Detected) to the 5th chained internal call
+// (webhook -> row 1 -> row 2 -> row 3 -> row 4 -> row 5 failed in production, 2026-11-30), so hops must stay few.
+export const MAX_INVOCATION_MS = 270_000; // margin under the 300 s limit
+export const ROW_RESERVE_MS = 45_000; // a row is only started if it can still finish inside the invocation
+
+// Prepares ONE row (claim, prepare, decide the advance, save the pending, finish the item).
+// Returns 'skipped' (someone else took it), 'busy' (the person's Silogtran session is busy: row released to retry) or 'done'.
+async function prepareRow(loteId, n, lote, d) {
   const item = await d.store.claimItem(loteId, n);
-  if (!item) return;
+  if (!item) return 'skipped';
   const t0 = d.now();
   let patch;
   try {
@@ -84,23 +89,39 @@ export async function runLoteStep({ l: loteId, n }, d = realDeps) {
     }
   } catch (e) {
     if (e?.code === 'USER_BUSY' && item.attempts < MAX_BUSY_ATTEMPTS) {
-      // The session is busy with something else of the person: try this same row again in a moment.
-      await d.store.releaseItem(loteId, n);
-      await d.sleep(5_000);
-      if (await d.kick(loteId, n)) return;
-      patch = { status: 'REJECTED', error_code: 'KICK_FAILED', error_text: 'no pude continuar con el lote; envíala de nuevo.' };
-    } else {
-      const j = rejection(e, item);
-      console.error('[lote] row failed:', j.code);
-      patch = { status: 'REJECTED', error_code: j.code, error_text: j.text };
+      await d.store.releaseItem(loteId, n); // the same row is tried again in a moment
+      return 'busy';
     }
+    const j = rejection(e, item);
+    console.error('[lote] row failed:', j.code);
+    patch = { status: 'REJECTED', error_code: j.code, error_text: j.text };
   }
   await d.store.finishItem(loteId, n, { ...patch, ms: d.now() - t0 });
+  return 'done';
+}
 
-  const next = await d.store.nextPendingItem(loteId);
-  if (next) {
-    if (await d.kick(loteId, next.n)) return;
+// Prepares row `n` and then the following ones, in series, while this invocation has time for one more; only when the time budget is
+// spent does it hand the rest to a fresh invocation. After the last row it sends the ONE summary. Idempotent: a taken row is skipped.
+export async function runLoteStep({ l: loteId, n }, d = realDeps) {
+  const started = d.now();
+  const lote = await d.store.getLote(loteId);
+  if (!lote || lote.status !== 'PREPARING') return; // cancelled, superseded or already finished
+  let row = n;
+  for (;;) {
+    const outcome = await prepareRow(loteId, row, lote, d);
+    if (outcome === 'skipped') return;
+    let nextN = row; // busy: the same row again
+    if (outcome === 'done') {
+      const next = await d.store.nextPendingItem(loteId);
+      if (!next) break;
+      nextN = next.n;
+    } else await d.sleep(5_000);
+    const cur = await d.store.getLote(loteId);
+    if (!cur || cur.status !== 'PREPARING') break; // cancelled meanwhile: finishLote cleans up
+    if (d.now() - started + ROW_RESERVE_MS <= MAX_INVOCATION_MS) { row = nextN; continue; }
+    if (await d.kick(loteId, nextN)) return;
     await d.store.rejectPendingItems(loteId, 'KICK_FAILED', 'no alcancé a prepararla; envíala de nuevo.');
+    break;
   }
   await finishLote(loteId, lote, d);
 }

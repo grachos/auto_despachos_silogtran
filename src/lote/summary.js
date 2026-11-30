@@ -8,7 +8,9 @@ const when = (c) => {
 };
 
 export function advanceLine(r) {
-  if (r.eleccion) return r.eleccion.anticipo > 0 ? `Anticipo ${money(r.eleccion.anticipo)} a ${clean(r.eleccion.beneficiario.texto, 40)}` : 'Anticipo cero';
+  // Silogtran labels a beneficiary «NOMBRE- CONDUCTOR» / «NOMBRE- POSEEDOR_CONDUCTOR»: show the name only (the role used to be cut mid-word).
+  const nameOnly = (t) => String(t ?? '').replace(/\s*-\s*[A-ZÁÉÍÓÚÑ_ ]+$/, '');
+  if (r.eleccion) return r.eleccion.anticipo > 0 ? `Anticipo ${money(r.eleccion.anticipo)} a ${clean(nameOnly(r.eleccion.beneficiario.texto), 60)}` : 'Anticipo cero';
   if (r.loteAnticipo === 'total') return `Anticipo total ${money(r.anticipoSugerido)}`;
   return 'Anticipo cero';
 }
