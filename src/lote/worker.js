@@ -17,16 +17,19 @@ export const MAX_BUSY_ATTEMPTS = 3; // a row that finds the session busy (the pe
 const baseUrl = () => process.env.PUBLIC_BASE_URL || 'https://auto-despachos-silogtran.vercel.app';
 
 // Asks for the preparation of row `n` in a fresh invocation. Returns true when the request was accepted (never throws).
-export async function kickLoteStep(loteId, n) {
-  for (let attempt = 1; attempt <= 2; attempt++) {
+// A new function instance can take several seconds to start (cold start of a big bundle), so the request gets 3 tries of 10 s. Retrying is
+// safe even if an earlier try was accepted but timed out: the row is claimed atomically, a duplicate invocation just skips it.
+export async function kickLoteStep(loteId, n, { attempts = 3, timeoutMs = 10_000, gapMs = 1_000 } = {}) {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
       const t = signToken({ l: loteId, n }, 300, 'lote-step');
-      const res = await fetch(`${baseUrl()}/api/internal/lote`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ t }), signal: AbortSignal.timeout(8_000) });
+      const res = await fetch(`${baseUrl()}/api/internal/lote`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ t }), signal: AbortSignal.timeout(timeoutMs) });
       if (res.ok) return true;
-      console.error('[lote] kick failed:', res.status);
+      console.error('[lote] kick failed:', res.status, `(try ${attempt})`);
     } catch (e) {
-      console.error('[lote] kick failed:', e?.code || e?.name || 'error');
+      console.error('[lote] kick failed:', e?.code || e?.name || 'error', `(try ${attempt})`);
     }
+    if (attempt < attempts) await new Promise((r) => setTimeout(r, gapMs));
   }
   return false;
 }
@@ -42,8 +45,13 @@ export const realDeps = {
   now: () => Date.now(),
 };
 
-function rejection(e) {
+// Short, plain reason for a rejected row (the generic Silogtran messages are long: the summary must stay readable).
+function rejection(e, item) {
   const code = e?.code || 'INTERNAL_ERROR';
+  if (code === 'VEHICLE_NOT_ACTIVE') {
+    const placa = String(item?.input?.placa ?? '').replace(/[^A-Z0-9]/gi, '');
+    return { code, text: `la placa ${placa} no apareció en Vehículos Activos: está inactiva (o su conductor, poseedor, propietario o remolque) o su afiliado (interno/externo) no corresponde al de la solicitud.` };
+  }
   if (Object.hasOwn(FIXED_REPLIES, code)) return { code, text: FIXED_REPLIES[code] };
   if (e instanceof ApiError) return { code, text: String(e.message || 'no se pudo preparar.').slice(0, 300) };
   return { code: 'INTERNAL_ERROR', text: 'ocurrió un error inesperado al prepararla; envíala de nuevo.' };
@@ -82,7 +90,7 @@ export async function runLoteStep({ l: loteId, n }, d = realDeps) {
       if (await d.kick(loteId, n)) return;
       patch = { status: 'REJECTED', error_code: 'KICK_FAILED', error_text: 'no pude continuar con el lote; envíala de nuevo.' };
     } else {
-      const j = rejection(e);
+      const j = rejection(e, item);
       console.error('[lote] row failed:', j.code);
       patch = { status: 'REJECTED', error_code: j.code, error_text: j.text };
     }
