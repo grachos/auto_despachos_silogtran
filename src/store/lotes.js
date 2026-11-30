@@ -69,12 +69,14 @@ export const setLoteStatus = (id, status, from) => {
   return run(q);
 };
 
-// Cancels a batch of the user: nothing left to prepare, and its prepared confirmations stop being usable.
+// Cancels a batch of the user: nothing left to prepare or confirm, and its prepared confirmations stop being usable.
+// While it is being confirmed, the row in progress finishes (its pending is PROCESSING) and the rows not started are skipped.
 export async function cancelLote(id, userId) {
   const db = supabase();
-  const rows = await run(db.from('ia_lotes').update({ status: 'CANCELLED', updated_at: now() }).eq('id', id).eq('user_id', userId).in('status', ['DRAFT', 'PREPARING', 'READY']).select('id'));
+  const rows = await run(db.from('ia_lotes').update({ status: 'CANCELLED', updated_at: now() }).eq('id', id).eq('user_id', userId).in('status', ['DRAFT', 'PREPARING', 'READY', 'CONFIRMING']).select('id'));
   if (!rows.length) return false;
   await run(db.from('ia_lote_items').update({ status: 'CANCELLED', updated_at: now() }).eq('lote_id', id).eq('status', 'PENDING'));
+  await run(db.from('ia_lote_items').update({ conf_status: 'SKIPPED', updated_at: now() }).eq('lote_id', id).eq('conf_status', 'PENDING'));
   await run(db.from('ia_pendientes').update({ status: 'CANCELLED' }).eq('lote_id', id).eq('status', 'PENDING'));
   return true;
 }
@@ -87,3 +89,45 @@ export const cancelLotePendings = (loteId) => run(supabase().from('ia_pendientes
 // Rows that will not be prepared (the chain could not continue): shown as rejected with the reason.
 export const rejectPendingItems = (loteId, code, text) =>
   run(supabase().from('ia_lote_items').update({ status: 'REJECTED', error_code: code, error_text: text, updated_at: now() }).eq('lote_id', loteId).eq('status', 'PENDING'));
+
+// ---- M7.3: confirmation of a prepared batch ---------------------------------------------------------------------------------------
+// READY -> CONFIRMING, atomically (a double tap starts it once). Every row whose preparation is READY gets conf_status PENDING.
+// `phone` is where the final message goes (the phone that pressed «Confirmar»).
+export async function startConfirm(id, userId, phone) {
+  const db = supabase();
+  const rows = await run(db.from('ia_lotes').update({ status: 'CONFIRMING', phone, updated_at: now() }).eq('id', id).eq('user_id', userId).eq('status', 'READY').select('*'));
+  const lote = rows[0];
+  if (!lote) return null;
+  await run(db.from('ia_lote_items').update({ conf_status: 'PENDING', updated_at: now() }).eq('lote_id', id).eq('status', 'READY'));
+  return lote;
+}
+
+// The queue could not even start (nothing was saved): back to READY so the person can press «Confirmar» again.
+export async function abortConfirm(id) {
+  const db = supabase();
+  await run(db.from('ia_lote_items').update({ conf_status: null, updated_at: now() }).eq('lote_id', id).eq('conf_status', 'PENDING'));
+  await run(db.from('ia_lotes').update({ status: 'READY', updated_at: now() }).eq('id', id).eq('status', 'CONFIRMING'));
+}
+
+export async function nextConfirmItem(loteId) {
+  const rows = await run(supabase().from('ia_lote_items').select('n, conf_attempts').eq('lote_id', loteId).eq('conf_status', 'PENDING').order('n', { ascending: true }).limit(1));
+  return rows[0] ?? null;
+}
+
+// Atomic claim of one row to confirm (PENDING -> CONFIRMING, attempts + 1). Null when someone else took it or it is done.
+export async function claimConfirmItem(loteId, n) {
+  const cur = (await run(supabase().from('ia_lote_items').select('*').eq('lote_id', loteId).eq('n', n).eq('conf_status', 'PENDING').maybeSingle())) ?? null;
+  if (!cur) return null;
+  const rows = await run(
+    supabase().from('ia_lote_items').update({ conf_status: 'CONFIRMING', conf_attempts: cur.conf_attempts + 1, updated_at: now() }).eq('id', cur.id).eq('conf_status', 'PENDING').eq('conf_attempts', cur.conf_attempts).select('*'),
+  );
+  return rows[0] ?? null;
+}
+
+export const finishConfirmItem = (loteId, n, patch) =>
+  run(supabase().from('ia_lote_items').update({ ...patch, updated_at: now() }).eq('lote_id', loteId).eq('n', n).eq('conf_status', 'CONFIRMING'));
+export const releaseConfirmItem = (loteId, n) => finishConfirmItem(loteId, n, { conf_status: 'PENDING' });
+
+// Rows that will not be confirmed because the queue could not continue: reported as failed (nothing was saved for them).
+export const failPendingConfirm = (loteId, code, text) =>
+  run(supabase().from('ia_lote_items').update({ conf_status: 'FAILED', conf_result: { code, text }, updated_at: now() }).eq('lote_id', loteId).eq('conf_status', 'PENDING'));

@@ -35,13 +35,13 @@ export function loteSummaryText(items, pendings) {
     }
   }
   lines.push('', ready.length
-    ? 'Todavía no se grabó nada en Silogtran. La confirmación del lote llega en el siguiente paso; lo preparado vence en 15 minutos.'
+    ? `Todavía no se grabó nada en Silogtran. Si todo está bien, pulsa «Confirmar las ${ready.length}» para grabar las ✅ (esto sí graba y mueve el anticipo); lo preparado vence en 15 minutos.`
     : 'Ninguna fila quedó lista. Corrige lo marcado y mándame la tabla otra vez.');
   return lines.join('\n').slice(0, 3800);
 }
 
 // Button ids of a batch: lprep = prepare it, lcan = cancel it.
-export const LOTE_BUTTON = /^(lprep|lcan):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+export const LOTE_BUTTON = /^(lprep|lcan|lconf):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 export const loteButtons = (id, { valid, bad }) => [
   { id: `lprep:${id}`, title: bad > 0 ? 'Preparar válidas' : 'Preparar lote' },
   { id: `lcan:${id}`, title: 'Cancelar lote' },

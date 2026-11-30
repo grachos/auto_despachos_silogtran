@@ -19,10 +19,10 @@ const baseUrl = () => process.env.PUBLIC_BASE_URL || 'https://auto-despachos-sil
 // Asks for the preparation of row `n` in a fresh invocation. Returns true when the request was accepted (never throws).
 // A new function instance can take several seconds to start (cold start of a big bundle), so the request gets 3 tries of 10 s. Retrying is
 // safe even if an earlier try was accepted but timed out: the row is claimed atomically, a duplicate invocation just skips it.
-export async function kickLoteStep(loteId, n, { attempts = 3, timeoutMs = 10_000, gapMs = 1_000 } = {}) {
+export async function kickLoteStep(loteId, n, { attempts = 3, timeoutMs = 10_000, gapMs = 1_000, kind = 'prepare' } = {}) {
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      const t = signToken({ l: loteId, n }, 300, 'lote-step');
+      const t = signToken(kind === 'confirm' ? { l: loteId, n, k: 'confirm' } : { l: loteId, n }, 300, 'lote-step');
       const res = await fetch(`${baseUrl()}/api/internal/lote`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ t }), signal: AbortSignal.timeout(timeoutMs) });
       if (res.ok) return true;
       console.error('[lote] kick failed:', res.status, `(try ${attempt})`);
@@ -33,6 +33,9 @@ export async function kickLoteStep(loteId, n, { attempts = 3, timeoutMs = 10_000
   }
   return false;
 }
+
+// M7.3: the same hand-over for the confirmation queue (the token carries k:'confirm' so the route runs the right queue).
+export const kickLoteConfirm = (loteId, n, o = {}) => kickLoteStep(loteId, n, { ...o, kind: 'confirm' });
 
 export const realDeps = {
   store: lotes,
@@ -130,7 +133,7 @@ async function sendWithButtons(d, phone, text, buttons) {
   if (!buttons.length) return d.send(phone, text);
   try {
     if (text.length <= 1000) await d.sendButtons(phone, text, buttons);
-    else { await d.send(phone, text); await d.sendButtons(phone, 'Puedes cancelar el lote si algo no está bien.', buttons); }
+    else { await d.send(phone, text); await d.sendButtons(phone, buttons.length > 1 ? 'Si todo está bien, confirma el lote; si no, cancélalo.' : 'Puedes cancelar el lote si algo no está bien.', buttons); }
   } catch {
     await d.send(phone, text);
   }
@@ -145,5 +148,5 @@ async function finishLote(loteId, lote, d) {
   const rows = await d.store.getPendingsByIds(ready.map((i) => i.pendiente_id).filter(Boolean));
   const pendings = new Map(rows.map((p) => [p.id, p.resumen]));
   const text = loteSummaryText(items, pendings);
-  await sendWithButtons(d, lote.phone, text, ready.length ? [{ id: `lcan:${loteId}`, title: 'Cancelar lote' }] : []);
+  await sendWithButtons(d, lote.phone, text, ready.length ? [{ id: `lconf:${loteId}`, title: `Confirmar las ${ready.length}`.slice(0, 20) }, { id: `lcan:${loteId}`, title: 'Cancelar lote' }] : []);
 }
