@@ -6,7 +6,7 @@ import { runAgentTurn } from './agent.js';
 import { makeExecutors } from './tools.js';
 import { parseTabla } from './loteTabla.js';
 import { saveLote, headerErrorText } from './lote.js';
-import { LOTE_BUTTON } from '../lote/summary.js';
+import { LOTE_BUTTON, loteButtons } from '../lote/summary.js';
 import { buildSummaryText, buildButtons, BUTTON_ID, resultText, EXPLAIN, CONFIRM_ERRORS } from './summary.js';
 import { FIXED_REPLIES } from './tools.js';
 import { peekToken } from '../token.js';
@@ -111,7 +111,30 @@ export function createFlow(d0) {
     }
   }
   async function cancelLoteFlow(phone, link, id) {
-    await d.send(phone, (await d.lote?.cancel(id, link.userId)) ? 'Listo, cancelé el lote. No se grabó nada.' : 'Ese lote ya no estaba activo.');
+    const confirming = (await d.lote?.get?.(id))?.status === 'CONFIRMING';
+    const ok = await d.lote?.cancel(id, link.userId);
+    if (!ok) return void (await d.send(phone, 'Ese lote ya no estaba activo.'));
+    await d.send(phone, confirming
+      ? 'Listo: no confirmaré las filas que faltan. Lo que ya se grabó se queda en Silogtran; en un momento te mando el detalle.'
+      : 'Listo, cancelé el lote. No se grabó nada.');
+  }
+  // M7.3: «Confirmar las N» on the prepared-batch summary. THIS one saves in Silogtran (and moves the advance): the rows are the ones
+  // the person already saw, saved in series by the confirmation queue; the result arrives as ONE message.
+  async function confirmLoteFlow(phone, link, id) {
+    const r = await d.lote?.confirm(id, link.userId, phone);
+    if (!r?.ok) {
+      if (r?.reason === 'EXPIRED') {
+        const filas = r.filas ?? [];
+        const nid = await d.lote.redraft(link.userId, filas, r.texto);
+        return void (await d.sendButtons(phone, 'Lo preparado venció (dura 15 minutos) y no se grabó nada. ¿Lo preparo de nuevo con las mismas filas?', loteButtons(nid, { valid: filas.length, bad: 0 })));
+      }
+      return void (await d.send(phone, 'Ese lote ya no está vigente: ya se confirmó, se canceló o se reemplazó por otro. Si lo necesitas, mándame la tabla otra vez.'));
+    }
+    await d.send(phone, `⏳ Confirmando ${r.count} ${r.count === 1 ? 'despacho' : 'despachos'} en Silogtran, uno por uno (unos ${Math.max(1, Math.round((r.count * 25) / 60))} min). Esto SÍ graba. Te mando un solo mensaje con el resultado de cada uno.`);
+    if (!(await d.lote.kickConfirm(id, r.first))) {
+      await d.lote.abortConfirm(id); // nothing was saved: the person can press «Confirmar» again
+      await d.send(phone, 'No pude iniciar la confirmación del lote; no se grabó nada. Vuelve a pulsar «Confirmar» en un momento.');
+    }
   }
 
   async function sendSummary(phone, pendingId, resumen, lead) {
@@ -287,7 +310,7 @@ export function createFlow(d0) {
     const rm = RESEND_ID.exec(String(buttonId));
     if (rm) return safe(phone, 'button:rmin', () => underChatLock(phone, link, () => resendManifest(phone, link, rm[1])));
     const lb = LOTE_BUTTON.exec(String(buttonId));
-    if (lb) return safe(phone, `button:${lb[1]}`, () => underChatLock(phone, link, () => (lb[1] === 'lprep' ? startLoteFlow(phone, link, lb[2]) : cancelLoteFlow(phone, link, lb[2]))));
+    if (lb) return safe(phone, `button:${lb[1]}`, () => underChatLock(phone, link, () => (lb[1] === 'lprep' ? startLoteFlow(phone, link, lb[2]) : lb[1] === 'lconf' ? confirmLoteFlow(phone, link, lb[2]) : cancelLoteFlow(phone, link, lb[2]))));
     const m = BUTTON_ID.exec(String(buttonId));
     if (!m) return void (await d.send(phone, T.buttonUnknown));
     const [, kind, id] = m;
