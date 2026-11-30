@@ -2,8 +2,9 @@
 // URLs: /api/internal/ministerio, /api/internal/lote.
 import ministerio from '../../src/routes/internal/ministerio.js';
 import lote from '../../src/routes/internal/lote.js';
+import ping from '../../src/routes/internal/ping.js'; // TEMPORARY: duration test, remove before merging
 
-const routes = { ministerio, lote };
+const routes = { ministerio, lote, ping };
 
 export default function handler(req, res) {
   const fn = Object.hasOwn(routes, req.query?.action) ? routes[req.query.action] : null;
