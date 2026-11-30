@@ -5,7 +5,7 @@
       "maxDuration": 60,
       "includeFiles": "node_modules/@sparticuz/chromium/bin/**"
     },
-    "api/internal/[action].js": {
+    "api/internal/*.js": {
       "maxDuration": 300,
       "includeFiles": "node_modules/@sparticuz/chromium/bin/**"
     }
