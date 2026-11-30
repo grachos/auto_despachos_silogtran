@@ -106,7 +106,7 @@ export async function diagnoseVehicle(client, numero, { placa, item, completo = 
           try { await fillInformacion(form, { placa, fuente, origen: chosen.origen, destino: chosen.destino }); } catch (e) { error = e?.code ?? 'ERROR'; }
           const all = snapshotControls(form);
           const rel = Object.fromEntries(Object.entries(all).filter(([k]) => /empresa|enturnamiento|IDLockHidden/i.test(k)));
-          return { ok: !error, error, clave: Object.fromEntries(KEY_IDS.map((k) => [k, all[k] ?? null])), relacionados: rel, aceptarEnviado: aceptarSent(form), controles: all };
+          return { ok: !error, error, clave: Object.fromEntries(KEY_IDS.map((k) => [k, all[k] ?? null])), relacionados: rel, aceptarEnviado: aceptarSent(form), despuesDeAceptar: form.afterAceptar ?? null, controles: all };
         }
         const v = await selectVehicle(form, placa, fuente);
         return { ok: true, tipoAfiliado: v.tipoAfiliado, beneficiarios: (v.beneficiarios ?? []).length, pestanas: tabPanels(form).map((p) => ({ id: p.id, vistas: p.views.length, campo: p.hiddenName, activa: p.active })), controles: snapshotControls(form) };
