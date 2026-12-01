@@ -2,6 +2,7 @@
 import { ApiError } from '../http/errors.js';
 import { consultSolicitud, prepareDispatch, listSolicitudes, checkPlate } from '../dispatch/service.js';
 import { cleanFilters, filterList, buildListText } from '../silogtran/lista.js';
+import { inactiveEntesText } from '../silogtran/entes.js';
 import { createPending } from '../store/ia.js';
 import { createLote } from '../store/lotes.js';
 import { saveLote, MAX_LOTE } from './lote.js';
@@ -319,6 +320,8 @@ export function makeExecutors({ userId, send, userText, services = { consultSoli
       const r = await services.prepareDispatch(userId, args.numero, args, { solicitud: known, precheckPlate: Boolean(placa) });
       if (r.plate === 'missing') return { result: { ok: false, preparado: false, code: 'PLATE_NOT_FOUND' }, reply: plateNotFoundText(placa) };
       if (r.plate === 'inactive') return { result: { ok: false, preparado: false, code: 'PLATE_INACTIVE' }, reply: plateInactiveText(placa) };
+      // The plate exists but one or more of its entes (tráiler, conductor, propietario, poseedor, or the plate itself) are inactive: say WHICH.
+      if (r.plate === 'entes') return { result: { ok: false, preparado: false, code: 'ENTES_INACTIVE' }, reply: inactiveEntesText(r.placa ?? placa, r.inactivos ?? []) };
       const ext = chooseExternal(r.resumen, args, userText);
       if (ext.reply) return { result: ext.ask, reply: ext.reply }; // fixed text built by code (includes the maximum)
       if (ext.ask) return { result: ext.ask }; // nothing pending: the model asks the person and calls again

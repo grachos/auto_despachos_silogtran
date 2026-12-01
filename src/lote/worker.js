@@ -10,6 +10,7 @@ import { prepareDispatch } from '../dispatch/service.js';
 import { sendText, sendButtons } from '../whatsapp/api.js';
 import { FIXED_REPLIES } from '../ai/tools.js';
 import { chooseBatchAdvance } from './advance.js';
+import { inactiveEntesShort } from '../silogtran/entes.js';
 import { loteSummaryText } from './summary.js';
 
 export const MAX_BUSY_ATTEMPTS = 3; // a row that finds the session busy (the person is doing something else) is retried a few times
@@ -77,6 +78,7 @@ async function prepareRow(loteId, n, lote, d) {
     const r = await d.prepareDispatch(lote.user_id, item.numero, item.input, { precheckPlate: true });
     if (r.plate === 'missing') patch = { status: 'REJECTED', error_code: 'PLATE_NOT_FOUND', error_text: `no encontré la placa ${String(item.input.placa).replace(/[^A-Z0-9]/gi, '')} en Silogtran; revisa cómo está escrita.` };
     else if (r.plate === 'inactive') patch = { status: 'REJECTED', error_code: 'PLATE_INACTIVE', error_text: `la placa ${String(item.input.placa).replace(/[^A-Z0-9]/gi, '')} está INACTIVA en Silogtran; pide que la activen.` };
+    else if (r.plate === 'entes') patch = { status: 'REJECTED', error_code: 'ENTES_INACTIVE', error_text: inactiveEntesShort(r.placa ?? item.input.placa, r.inactivos ?? []) };
     else {
       const choice = chooseBatchAdvance(r.resumen, item.input);
       if (!choice.ok) patch = { status: 'REJECTED', error_code: choice.code, error_text: choice.text };

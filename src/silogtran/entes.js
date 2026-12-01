@@ -172,3 +172,53 @@ export async function activateEntities(client, placa, entes, deps, { budgetMs = 
   if (chosen.has('placa')) await run('Placa', placa, () => deps.activateVehicle(client, placa), review.vehiculo.estado === 'ACTIVO');
   return { results, notes, review };
 }
+
+// ---------- dispatch precheck: tell WHICH entes of the plate are inactive, before the slow preparation ----------
+// Only a clear INACTIVO / ANULADO blocks. An unknown state (lookup failed, another label, no data) NEVER blocks: the normal preparation decides.
+const BLOCKING_STATES = new Set(['INACTIVO', 'ANULADO']);
+const ROLE_NAME = { placa: 'Placa', trailer: 'Tráiler', conductor: 'Conductor', propietario: 'Propietario', poseedor: 'Poseedor' };
+
+// From a reviewVehicle() result to [{ roles:['propietario','poseedor'], nombre, estado }]. The same person holding several roles is ONE line.
+export function blockingEntes(r) {
+  const out = [];
+  if (BLOCKING_STATES.has(r.vehiculo?.estado)) out.push({ roles: ['placa'], nombre: r.placa, estado: r.vehiculo.estado });
+  if (r.entes?.trailer && BLOCKING_STATES.has(r.entes.trailer.estado)) out.push({ roles: ['trailer'], nombre: r.entes.trailer.nombre, estado: r.entes.trailer.estado });
+  const people = new Map();
+  for (const role of ['conductor', 'propietario', 'poseedor']) {
+    const e = r.entes?.[role];
+    if (!e || !BLOCKING_STATES.has(e.estado)) continue;
+    const key = e.id ? `id:${e.id}` : `${role}:${e.nombre}`;
+    if (!people.has(key)) people.set(key, { roles: [], nombre: e.nombre, estado: e.estado });
+    people.get(key).roles.push(role);
+  }
+  return [...out, ...people.values()];
+}
+
+const clip = (s, n) => String(s ?? '').replace(/[\u0000-\u001f*_~`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+const rolesLabel = (roles) => roles.map((x, i) => (i ? ROLE_NAME[x].toLowerCase() : ROLE_NAME[x])).join(' y ');
+
+// Text for the person (WhatsApp and MCP). `how` = what to tell them to do about it.
+export function inactiveEntesText(placa, groups, how = null) {
+  const plate = String(placa ?? '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+  const lines = groups.map((g) => `• ${rolesLabel(g.roles)}${g.roles[0] === 'placa' ? ` ${plate}` : ` ${clip(g.nombre, 60)}`}: ${g.estado}`);
+  const todo = how ?? `Pide que ${groups.length === 1 ? 'lo activen' : 'los activen'} (por el conector de activaciones o con quien tenga ese permiso) y vuelve a enviarme el despacho.`;
+  return [`⛔ No puedo despachar con la placa ${plate} todavía: hay ${groups.length === 1 ? 'un ente inactivo' : `${groups.length} entes inactivos`}.`, ...lines, todo].join('\n');
+}
+
+// One-line version for a batch row (it shares the summary with the other rows).
+export const inactiveEntesShort = (placa, groups) => `la placa ${String(placa ?? '').replace(/[^A-Z0-9]/gi, '').toUpperCase()} no se puede despachar, está inactivo: ${groups.map((g) => `${rolesLabel(g.roles).toLowerCase()}${g.roles[0] === 'placa' ? '' : ` ${clip(g.nombre, 40)}`} (${g.estado})`).join(', ')}. Pide que lo activen y envíala de nuevo.`;
+
+// Read-only look at the entes of a plate that the quick check already found (plateState 'ok' | 'inactive'). Runs inside client.enqueue().
+// The vehicle's own state is the one the quick check just read (no second lookup). Returns the blocking groups ([] = nothing to report)
+// or null when the review could not be done: the caller then continues exactly as before.
+export async function precheckEntes(client, placa, plateState, deps) {
+  try {
+    const plate = String(placa ?? '').trim().toUpperCase();
+    const vehicleRow = async () => ({ rows: [{ placa: plate, estado: plateState === 'inactive' ? 'INACTIVO' : 'ACTIVO' }] });
+    const review = await reviewVehicle(client, plate, deps ? { ...deps, searchVehicleItems: vehicleRow } : { fetchVehicleSheet, searchVehicleItems: vehicleRow, searchTrailerItems, searchThirdPartyItems });
+    return blockingEntes(review);
+  } catch (e) {
+    console.error('[entes] precheck skipped:', e?.code || e?.name || 'error');
+    return null;
+  }
+}
