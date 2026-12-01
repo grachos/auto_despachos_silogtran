@@ -20,7 +20,7 @@
 <table>
 <tr><th>Dato</th><th>¿Obligatorio?</th><th>Detalle</th></tr>
 <tr><td>Número de solicitud</td><td>Sí</td><td>Solo dígitos, por ejemplo <code>0101072807</code>.</td></tr>
-<tr><td>Placa del vehículo</td><td>Sí</td><td>Debe estar activa en Silogtran, con su conductor, poseedor, propietario y remolque también activos. Antes de preparar el despacho el asistente comprueba que la placa <b>exista</b> en Silogtran y, si no existe o está <b>inactiva</b>, te lo dice de inmediato (revisa que esté bien escrita o pide que la activen). Si no aparece, el asistente te explicará las posibles causas.</td></tr>
+<tr><td>Placa del vehículo</td><td>Sí</td><td>Debe estar activa en Silogtran, con su conductor, poseedor, propietario y remolque también activos. Antes de preparar el despacho el asistente comprueba que la placa <b>exista</b> en Silogtran y que ella y sus entes (<b>tráiler, conductor, propietario y poseedor</b>) estén <b>activos</b>. Si la placa no existe, te lo dice de inmediato (revisa que esté bien escrita). Si la placa o alguno de sus entes está inactivo, te muestra cuáles son y no prepara el despacho: pide que los activen y vuelve a enviarlo. Si todo está activo, el despacho sigue normal. Si no aparece, el asistente te explicará las posibles causas.</td></tr>
 <tr><td>De dónde cargar el vehículo</td><td>No</td><td>Por defecto se busca en <b>Vehículos Activos</b>. Los viajes cargados por <b>Empresas</b> no se reportan al Ministerio: el mensaje final no menciona el Ministerio. Si quieres usar la pestaña <b>Empresas</b>, dilo expresamente (por ejemplo «por la pestaña Empresas»). El asistente nunca cambia de una a otra por su cuenta.</td></tr>
 <tr><td>Cita de cargue</td><td>Sí</td><td>Fecha y hora. Ejemplo: <code>8 de noviembre 2:00 pm</code>.</td></tr>
 <tr><td>Cita de descargue</td><td>Sí</td><td>Fecha y hora.</td></tr>
@@ -55,7 +55,7 @@
 <li>Si todo está bien, pulsa <b>Confirmar las N</b> (N = las filas ✅). <b>Este botón sí graba en Silogtran y mueve el anticipo</b>: confirma de una vez todas las filas ✅ que viste; si alguna no debe salir, cancela el lote y envía la tabla sin ella. Los despachos se graban <b>uno por uno</b> (unos 20-25 segundos cada uno) y recibes <b>un solo mensaje</b> con el resultado de cada fila: orden de cargue, remesa y manifiesto (y transferencia si hubo anticipo), más un botón <b>Imprimir manifiesto</b> por cada despacho. Para los de Vehículos Activos, el asistente te avisa por separado cuando el Ministerio devuelve el radicado.</li>
 <li>Puedes pulsar <b>Cancelar lote</b> en cualquier momento. Si ya estaba confirmando, deja de grabar las filas que faltan; <b>lo ya grabado se queda en Silogtran</b> y el mensaje final te dice cuáles quedaron. Lo preparado vence a los <b>15 minutos</b>: si pasa ese tiempo, no se graba nada y el asistente te ofrece prepararlo de nuevo con las mismas filas.</li>
 </ol>
-<p>Una fila se rechaza (sin afectar las demás) si: la placa no existe o está inactiva; el vehículo es <b>interno</b> y pediste un valor distinto de <i>cero</i> o <i>total</i>; el vehículo es <b>externo</b> con anticipo mayor a cero y no pusiste el beneficiario; el anticipo supera el máximo de la ruta; o Silogtran no puede prepararla (por ejemplo, la solicitud ya no tiene cupos).</p>
+<p>Una fila se rechaza (sin afectar las demás) si: la placa no existe o ella o alguno de sus entes (tráiler, conductor, propietario, poseedor) está inactivo; el vehículo es <b>interno</b> y pediste un valor distinto de <i>cero</i> o <i>total</i>; el vehículo es <b>externo</b> con anticipo mayor a cero y no pusiste el beneficiario; el anticipo supera el máximo de la ruta; o Silogtran no puede prepararla (por ejemplo, la solicitud ya no tiene cupos).</p>
 <p>Al confirmar, cada fila queda en uno de estos estados: <b>✅ grabada</b>; <b>❌ no se grabó</b> (por ejemplo, el anticipo cambió desde la preparación o venció) y la puedes enviar de nuevo; o <b>⚠️ no sé si se grabó</b>: revísala en Silogtran antes de repetirla, para no duplicarla. Una fila con problema <b>no frena</b> las demás.</p>
 <p><a class="btn small" href="/formato-lote">Ver el formato y copiar la plantilla</a></p>
 
@@ -130,7 +130,7 @@
 <li>Si el anticipo cambia entre el resumen y la confirmación, el asistente te avisa y te pide confirmar de nuevo.</li>
 <li>Si Silogtran no responde con claridad al grabar, el asistente <b>no reintenta solo</b>: te pedirá verificar en Silogtran antes de repetir, para evitar despachos duplicados.</li>
 <li>Una solicitud se procesa de a una vez.</li>
-<li>Si la placa no aparece en Silogtran, las causas habituales son: la placa o alguno de sus terceros (conductor, poseedor, propietario o remolque) está inactivo, o el vehículo es de otro tipo de afiliado (interno o externo) que el de la solicitud.</li>
+<li>Si la placa no aparece en Silogtran, las causas habituales son: la placa o alguno de sus terceros (conductor, poseedor, propietario o remolque) está inactivo, o el vehículo es de otro tipo de afiliado (interno o externo) que el de la solicitud. Si lo que está inactivo es la placa o uno de sus entes, el asistente te lo dice con el nombre de cada uno antes de preparar.</li>
 <li>El estado frente al Ministerio puede aparecer como "Sin migrar" justo después de grabar; la migración puede tardar.</li>
 </ul>
 
