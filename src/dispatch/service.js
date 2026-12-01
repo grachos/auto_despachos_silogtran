@@ -10,6 +10,7 @@ import { buscarSolicitud } from '../silogtran/solicitud.js';
 import { runPreparation } from '../silogtran/preparar.js';
 import { readVisorList } from '../silogtran/lista.js';
 import { plateStatus } from '../silogtran/placa.js';
+import { precheckEntes } from '../silogtran/entes.js';
 import { readRndc } from '../silogtran/grabar.js';
 import { getUser } from '../store/usuarios.js';
 import { timed } from '../perf.js';
@@ -35,7 +36,8 @@ export async function consultSolicitud(userId, rawNumero) {
 // Options (only the assistant uses them; the HTTP route and the MCP keep the plain behaviour):
 //  - solicitud: the request already read in THIS turn (consultar_solicitud) so it is not read twice;
 //  - precheckPlate: look the plate up in the vehicle master inside the same lock/session, before the slow preparation. A plate that does not
-//    exist or is inactive returns { ok:false, plate:'missing'|'inactive' } without preparing anything (null/doubt never blocks).
+//    exist or is inactive returns { ok:false, plate:'missing'|'inactive' } without preparing anything (null/doubt never blocks). When the plate
+//    exists, its entes are reviewed too: { ok:false, plate:'entes', placa, inactivos:[{roles,nombre,estado}] } lists the INACTIVE/ANULADO ones.
 export async function prepareDispatch(userId, rawNumero, body, { solicitud = null, precheckPlate = false } = {}) {
   assertTokenSecret(); // fail before touching Silogtran
   const numero = assertNumero(rawNumero);
@@ -45,7 +47,14 @@ export async function prepareDispatch(userId, rawNumero, body, { solicitud = nul
     const { client } = await timed('session', () => openActorSession(userId));
     if (precheckPlate) {
       const plate = await timed('plate', () => client.enqueue(() => plateStatus(client, input.placa))).catch((e) => { console.error('[placa] check skipped:', e?.code || e?.name || 'error'); return null; });
-      if (plate === 'missing' || plate === 'inactive') return { ok: false, plate };
+      if (plate === 'missing') return { ok: false, plate };
+      if (plate === 'ok' || plate === 'inactive') {
+        // The plate exists: look at ITS entes too (trailer, conductor, propietario, poseedor) and say which are inactive, instead of letting the
+        // slow preparation fail with a generic «vehículo no activo». Only a clear INACTIVO/ANULADO blocks; any doubt (null) continues as before.
+        const groups = await timed('review', () => client.enqueue(() => precheckEntes(client, input.placa, plate)));
+        if (groups?.length) return { ok: false, plate: 'entes', placa: String(input.placa).toUpperCase(), inactivos: groups };
+        if (plate === 'inactive') return { ok: false, plate };
+      }
     }
     const { summary, item } = await runPreparation(client, numero, input, { solicitud });
     // uid is always written (null = user zero) so the token is bound to its owner.

@@ -9,6 +9,7 @@ import { createPending, getPending, claimPending, finishPending, pendingProblem 
 import { confirmDispatch } from '../confirmar.js';
 import { buildSummaryText, resultText, EXPLAIN, CONFIRM_ERRORS } from '../ai/summary.js';
 import { chooseExternal } from '../ai/tools.js';
+import { inactiveEntesText } from '../silogtran/entes.js';
 import { resendToMinistry } from '../ministerio/resend.js';
 import { resendReplyText } from '../ministerio/watch.js';
 
@@ -150,11 +151,13 @@ export const DISPATCH_HANDLERS = {
 
   async preparar_despacho(args, principal, services = dispatchServices) {
     const placa = String(args.placa ?? '').trim().toUpperCase();
-    // Quick plate check first (fixed answers; any doubt continues with the normal preparation).
-    const plate = placa ? await Promise.resolve(services.checkPlate?.(principal.uid, placa)).catch(() => null) : null;
-    if (plate === 'missing') throw new ApiError('PLATE_NOT_FOUND', `No encontré la placa ${placa.replace(/[^A-Z0-9]/g, '')} en Silogtran. Revisa que esté bien escrita.`, { status: 404 });
-    if (plate === 'inactive') throw new ApiError('PLATE_INACTIVE', `La placa ${placa.replace(/[^A-Z0-9]/g, '')} está INACTIVA en Silogtran. Actívala con el conector de activaciones y vuelve a intentar.`, { status: 409 });
-    const r = await services.prepareDispatch(principal.uid, args.numero, args);
+    // The plate (and its entes: tráiler, conductor, propietario, poseedor) is checked INSIDE prepareDispatch, in the same Silogtran session as the
+    // preparation. Fixed answers for a clear problem; any doubt continues with the normal preparation.
+    const r = await services.prepareDispatch(principal.uid, args.numero, args, { precheckPlate: Boolean(placa) });
+    const clean = placa.replace(/[^A-Z0-9]/g, '');
+    if (r.plate === 'missing') throw new ApiError('PLATE_NOT_FOUND', `No encontré la placa ${clean} en Silogtran. Revisa que esté bien escrita.`, { status: 404 });
+    if (r.plate === 'inactive') throw new ApiError('PLATE_INACTIVE', `La placa ${clean} está INACTIVA en Silogtran. Actívala con el conector de activaciones y vuelve a intentar.`, { status: 409 });
+    if (r.plate === 'entes') throw new ApiError('ENTES_INACTIVE', inactiveEntesText(r.placa ?? placa, r.inactivos ?? [], 'Actívalos con el conector de activaciones (herramienta activar_vehiculo) y vuelve a intentar.'), { status: 409, extra: { inactivos: (r.inactivos ?? []).map((g) => ({ ente: g.roles.join('+'), estado: g.estado })) } });
     const ext = chooseExternal(r.resumen, args); // external vehicle: who gets the advance and how much are never assumed
     if (ext.reply) return { text: toMarkdown(ext.reply), structured: { ...ext.ask, ok: ext.ask.ok } };
     if (ext.ask) return { text: 'Falta información del anticipo.', structured: ext.ask };
