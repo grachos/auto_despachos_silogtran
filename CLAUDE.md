@@ -587,3 +587,7 @@ Flujo deseado: el admin crea un usuario y se le asigna un **link de un solo uso 
 - **No activa nada**: la activación se pide por el conector de activaciones (`activar_vehiculo`) o por quien tenga ese permiso, y después se reenvía el despacho.
 - **Pruebas locales**: `tentes`, `tprep`, `tdesp`.
 - **Sin verificar con Silogtran real** ni con WhatsApp real.
+
+## «Confirmado Por» por Empresas: RESUELTO por un cambio de Silogtran (2026-12-01)
+- El dueño despachó por WhatsApp por la pestaña **Empresas** (manifiesto 0101229971, solicitud con UYZ627, anticipo cero, `fuente='empresas'`, `DONE`, preparar 11,6 s, grabar 6,2 s, Ministerio `NO_APLICA`) y el manifiesto **sí quedó con «Viaje Empresa» (EMPRESA)**. Silogtran hizo un cambio de su lado (ya el 2026-11-30 el servidor dejaba `confirmado_por=EMPRESA` tras «Aceptar»); el código del bot no cambió en lo esencial. Se cierra el tema: **no hay que corregir «Tipo Manifiesto Confirmar» a mano**.
+- Código que sigue activo y es inofensivo (si algún día se simplifica, quitarlo sin cambiar el resultado): `setConfirmadoPor` pone EMPRESA y los `IDLockHidden_*` en `true` al grabar; `activateTabOf` solo antes de «Aceptar». El aviso opcional «corrige a mano» y la mención en el manual **ya no hacen falta**. Los 6+ manifiestos de prueba anteriores (0101229804, …808, …812, …817, …823, …826) los anula el dueño a mano.
